@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: admin-platform-backend
+    env: node
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      # Add these in Render dashboard:
+      # - MONGODB_URI (your MongoDB connection string)
+      # - JWT_SECRET (your JWT secret key)
+      # - ALLOWED_ORIGINS (comma-separated frontend URLs)
+
