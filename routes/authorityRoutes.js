@@ -1,6 +1,8 @@
 import express from 'express';
 import { authenticate } from '../middleware/auth.js';
 import Administrator from '../models/Administrator.js';
+import User from '../models/User.js';
+import Member from '../models/Member.js';
 import Role from '../models/Role.js';
 import OperationRecord from '../models/OperationRecord.js';
 import Counter from '../models/Counter.js';
@@ -327,6 +329,153 @@ router.delete('/role/:id', async (req, res) => {
     const role = await Role.findByIdAndDelete(Number(req.params.id) || req.params.id);
     if (!role) return res.status(404).json({ message: 'Role not found' });
     res.json({ message: 'Role deleted successfully' });
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+// Users
+router.get('/user', async (req, res) => {
+  try {
+    const { 
+      page = 1, 
+      limit = 10, 
+      id,
+      name, 
+      mobile_number,
+      country_code,
+      role, 
+      status,
+      invitation_code,
+      created_at_start,
+      created_at_end
+    } = req.query;
+    const query = {};
+    
+    if (id) {
+      const idNum = parseInt(id);
+      if (!isNaN(idNum)) {
+        query.$or = [
+          { _id: idNum },
+          { id: idNum }
+        ];
+      }
+    }
+    if (name) query.name = new RegExp(name, 'i');
+    if (mobile_number) query.mobile_number = new RegExp(mobile_number, 'i');
+    if (country_code) query.country_code = new RegExp(country_code, 'i');
+    if (role && role !== 'all') query.role = role;
+    if (status && status !== 'all') query.status = status;
+    if (invitation_code) query.invitation_code = new RegExp(invitation_code, 'i');
+    
+    if (created_at_start || created_at_end) {
+      query.created_at = {};
+      if (created_at_start) query.created_at.$gte = new Date(created_at_start);
+      if (created_at_end) {
+        const endDate = new Date(created_at_end);
+        endDate.setHours(23, 59, 59, 999);
+        query.created_at.$lte = endDate;
+      }
+    }
+    
+    const users = await User.find(query)
+      .limit(limit * 1)
+      .skip((page - 1) * limit)
+      .sort({ created_at: -1 });
+    
+    const total = await User.countDocuments(query);
+    res.json({ data: users, totalPages: Math.ceil(total / limit), currentPage: page, total });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+router.get('/user/:id', async (req, res) => {
+  try {
+    const user = await User.findById(Number(req.params.id) || req.params.id);
+    if (!user) return res.status(404).json({ message: 'User not found' });
+    
+    // Get decrypted password
+    const plainPassword = user.getPlainPassword();
+    
+    // Convert to plain object and add decrypted password
+    const userData = user.toObject();
+    userData.password_plain = plainPassword;
+    
+    res.json(userData);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+router.post('/user', async (req, res) => {
+  try {
+    const { password, ...rest } = req.body;
+    const user = new User(rest);
+    if (password) {
+      applyPassword(user, password);
+    }
+    await user.save();
+    res.status(201).json(user);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+router.put('/user/:id', async (req, res) => {
+  try {
+    const { password, ...updates } = req.body;
+    const user = await User.findById(Number(req.params.id) || req.params.id);
+    if (!user) return res.status(404).json({ message: 'User not found' });
+
+    // Track if status is being changed
+    const statusChanged = updates.status && updates.status !== user.status;
+    const oldStatus = user.status;
+
+    Object.assign(user, updates);
+
+    if (password) {
+      applyPassword(user, password);
+    }
+
+    await user.save();
+
+    // Sync status with Member table if status changed
+    if (statusChanged && user.mobile_number) {
+      try {
+        // Map User status to Member state
+        const memberState = updates.status === 'Active' ? 'normal' : 'disable';
+
+        // Find and update member by account_number (which matches mobile_number)
+        const member = await Member.findOne({ account_number: user.mobile_number });
+        if (member) {
+          member.state = memberState;
+          
+          // IMPORTANT: When activating account, set reset_task_attempts to 0
+          if (updates.status === 'Active' && oldStatus !== 'Active') {
+            member.reset_task_attempts = 0;
+            console.log(`✓ Activated user - set reset_task_attempts to 0 for member ${member.account_number}`);
+          }
+          
+          await member.save();
+          console.log(`✓ Synced member ${member.account_number} state to ${memberState} (User status: ${updates.status})`);
+        }
+      } catch (syncError) {
+        console.error('Error syncing member status:', syncError);
+        // Don't fail the user update if member sync fails
+      }
+    }
+
+    res.json(user);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+router.delete('/user/:id', async (req, res) => {
+  try {
+    await User.findByIdAndDelete(Number(req.params.id) || req.params.id);
+    res.json({ message: 'User deleted' });
   } catch (error) {
     res.status(400).json({ message: error.message });
   }

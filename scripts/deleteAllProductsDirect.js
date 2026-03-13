@@ -5,25 +5,13 @@
 
 import mongoose from 'mongoose';
 import Product from '../models/Product.js';
-import dotenv from 'dotenv';
-import { fileURLToPath } from 'url';
-import { dirname, join } from 'path';
-
-// Get __dirname equivalent in ES modules
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-
-// Load environment variables from server directory
-dotenv.config({ path: join(__dirname, '..', '.env') });
+import { MONGODB_URI } from '../config/database.js';
 
 const deleteAllProducts = async () => {
   try {
-    // Use the same MongoDB URI as the server
-    const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/RatingAdmin';
-    
     console.log('🔄 Connecting to MongoDB...');
-    console.log('📊 Database:', MONGODB_URI.replace(/\/\/.*@/, '//***:***@')); // Hide credentials in log
-    
+    console.log('📊 Database:', MONGODB_URI.replace(/\/\/.*@/, '//***:***@'));
+
     await mongoose.connect(MONGODB_URI, {
       useNewUrlParser: true,
       useUnifiedTopology: true,

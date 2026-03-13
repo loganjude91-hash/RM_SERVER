@@ -1,5 +1,4 @@
 import mongoose from 'mongoose';
-import dotenv from 'dotenv';
 import User from '../models/User.js';
 import Member from '../models/Member.js';
 import LoginRecord from '../models/LoginRecord.js';
@@ -20,13 +19,10 @@ import Role from '../models/Role.js';
 import OperationRecord from '../models/OperationRecord.js';
 import FinancialDetail from '../models/FinancialDetail.js';
 
-dotenv.config();
+import { MONGODB_URI } from '../config/database.js';
 
 const showDatabase = async () => {
   try {
-    // Match the default database used by the app and seed script
-    const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/RatingAdmin';
-    
     console.log('🔌 Connecting to MongoDB...');
     console.log(`📍 URI: ${MONGODB_URI.replace(/\/\/.*:.*@/, '//***:***@')}`);
     

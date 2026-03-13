@@ -9,12 +9,8 @@
  */
 
 import mongoose from 'mongoose';
-import dotenv from 'dotenv';
 import Counter from '../models/Counter.js';
-
-dotenv.config();
-
-const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/admin-platform';
+import { MONGODB_URI } from '../config/database.js';
 const COUNTER_ID = 'member__id';
 
 async function main() {

@@ -7,6 +7,7 @@ const homePageCarouselSchema = new mongoose.Schema({
   title: { type: String, required: true },
   targetUrl: { type: String, required: true },
   coverUrl: { type: String, default: '' }, // GridFS URL
+  displayText: { type: String, default: '' }, // Text overlay shown on image (e.g., "Sold Out - 40")
   sortOrder: { type: Number, default: 0 },
   status: { type: String, enum: ['online', 'offline'], default: 'online' },
   updatedAt: { type: Date, default: Date.now },
@@ -35,5 +36,22 @@ homePageCarouselSchema.index({ sortOrder: 1 });
 homePageCarouselSchema.index({ updatedAt: -1 });
 
 export default mongoose.model('HomePageCarousel', homePageCarouselSchema);
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 

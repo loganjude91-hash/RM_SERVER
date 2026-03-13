@@ -1,12 +1,7 @@
 import mongoose from 'mongoose';
-import dotenv from 'dotenv';
-
 import PointsRedemption from '../models/PointsRedemption.js';
 import Counter from '../models/Counter.js';
-
-dotenv.config();
-
-const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/RatingAdmin';
+import { MONGODB_URI } from '../config/database.js';
 
 async function resetCounters() {
   const counterIds = ['pointsredemption__id', 'pointsredemption_id'];

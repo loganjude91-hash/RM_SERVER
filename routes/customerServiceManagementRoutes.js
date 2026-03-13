@@ -5,6 +5,51 @@ import Member from '../models/Member.js';
 import { applyAutoIdFilter } from '../utils/autoId.js';
 
 const router = express.Router();
+
+// PUBLIC ROUTE - Get online customer service contact (no authentication required)
+// This must be defined BEFORE the authenticate middleware
+router.get('/public/contact', async (req, res) => {
+  try {
+    const { channel } = req.query;
+    const query = { online: true };
+    
+    if (channel) {
+      query.channel = channel;
+    }
+    
+    const record = await CustomerServiceManagement.findOne(query)
+      .sort({ created_at: -1 })
+      .lean();
+    
+    if (record) {
+      res.json({
+        success: true,
+        data: {
+          id: record.id,
+          nickname: record.nickname,
+          channel: record.channel,
+          contact: record.contact,
+          online: record.online
+        }
+      });
+    } else {
+      res.json({
+        success: false,
+        message: 'No online customer service contact found',
+        data: null
+      });
+    }
+  } catch (error) {
+    console.error('Error fetching public customer service contact:', error);
+    res.status(500).json({
+      success: false,
+      message: error.message || 'Failed to fetch customer service contact',
+      data: null
+    });
+  }
+});
+
+// Apply authentication to all routes below this point
 router.use(authenticate);
 
 // Helper function to get default member context for sample data

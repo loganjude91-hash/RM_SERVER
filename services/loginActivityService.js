@@ -102,7 +102,8 @@ export const recordLoginActivity = async ({
     city: locationData?.city ?? fallbackLocation.city ?? '',
   };
 
-  return LoginRecord.create({
+  // Explicitly set state to 'Online' for new login records
+  const loginRecordData = {
     member_id: identity.memberId,
     member_account: identity.memberAccount,
     ip_address: ipAddress || '',
@@ -110,7 +111,26 @@ export const recordLoginActivity = async ({
     area: location.area || '',
     city: location.city || '',
     login_time: loginTime,
+    state: 'Online', // Explicitly set to Online for new logins
+  };
+  
+  console.log('Creating login record with state=Online:', {
+    member_id: loginRecordData.member_id,
+    member_account: loginRecordData.member_account,
+    state: loginRecordData.state
   });
+  
+  const loginRecord = await LoginRecord.create(loginRecordData);
+  
+  // Verify the state was saved correctly
+  if (loginRecord.state !== 'Online') {
+    console.warn('⚠️ Warning: Login record state is not Online after creation:', loginRecord.state);
+    // Force update to Online
+    loginRecord.state = 'Online';
+    await loginRecord.save();
+  }
+  
+  return loginRecord;
 };
 
 

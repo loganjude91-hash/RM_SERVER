@@ -1,5 +1,4 @@
 import mongoose from 'mongoose';
-import dotenv from 'dotenv';
 import Member from '../models/Member.js';
 import MemberBankCard from '../models/MemberBankCard.js';
 import MemberMessage from '../models/MemberMessage.js';
@@ -12,10 +11,7 @@ import CouponRecord from '../models/CouponRecord.js';
 import ResetMissionReward from '../models/ResetMissionReward.js';
 import Counter from '../models/Counter.js';
 import { formatSequenceValue, buildAutoIdMatchValues } from '../utils/autoId.js';
-
-dotenv.config();
-
-const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/RatingAdmin';
+import { MONGODB_URI } from '../config/database.js';
 
 const referenceCollections = [
   { label: 'MemberBankCard', model: MemberBankCard, field: 'member_id' },

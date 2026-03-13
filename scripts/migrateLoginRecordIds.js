@@ -1,12 +1,8 @@
 import mongoose from 'mongoose';
 import LoginRecord from '../models/LoginRecord.js';
 import Counter from '../models/Counter.js';
-import dotenv from 'dotenv';
 import { formatSequenceValue } from '../utils/autoId.js';
-
-dotenv.config();
-
-const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/RatingAdmin';
+import { MONGODB_URI } from '../config/database.js';
 
 const migrateIds = async () => {
   try {

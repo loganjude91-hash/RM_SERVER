@@ -1145,6 +1145,7 @@ router.get('/withdrawal-management', async (req, res) => {
       mail: record.mail || '',
       orderNumber: record.order_number,
       withdrawalAmount: record.withdrawal_amount,
+      walletBalance: record.wallet_balance || 0,
       agentName: record.agent_name || '',
       cardType: record.card_type || '',
       name: record.name || '',
@@ -1430,6 +1431,7 @@ router.post('/withdrawal-management', async (req, res) => {
         mail: record.mail,
         orderNumber: record.order_number,
         withdrawalAmount: record.withdrawal_amount,
+        walletBalance: record.wallet_balance,
         agentName: record.agent_name,
         cardType: record.card_type,
         name: record.name,
@@ -1478,6 +1480,7 @@ router.put('/withdrawal-management/:id', async (req, res) => {
       'mail',
       'order_number',
       'withdrawal_amount',
+      'wallet_balance',
       'agent_name',
       'card_type',
       'name',
@@ -1503,6 +1506,66 @@ router.put('/withdrawal-management/:id', async (req, res) => {
 
     await record.save();
 
+    // Handle wallet balance updates based on processing status
+    if (req.body.processing_status === 'Success' || req.body.processing_status === 'Failed') {
+      try {
+        const Member = mongoose.model('Member');
+        const member = await Member.findOne({ 
+          $or: [
+            { member_id: record.user_id },
+            { account_number: record.member_account }
+          ]
+        });
+        
+        if (member) {
+          if (req.body.processing_status === 'Success') {
+            // WITHDRAWAL APPROVED
+            // Update reset_task_attempts to 0
+            member.reset_task_attempts = 0;
+            
+            // Update withdrawal record's wallet_balance: current wallet_balance - withdrawal_amount
+            const updatedRecordWalletBalance = record.wallet_balance - record.withdrawal_amount;
+            record.wallet_balance = updatedRecordWalletBalance;
+            await record.save();
+            
+            // Update member's wallet_balance to match the withdrawal record's updated wallet_balance
+            member.wallet_balance = updatedRecordWalletBalance;
+            
+            // Reduce the withdrawal amount from member's withdraw_frozen_balance
+            member.withdraw_frozen_balance = Math.max(0, (member.withdraw_frozen_balance || 0) - record.withdrawal_amount);
+            
+            await member.save();
+            
+            console.log(`✅ Withdrawal approved for member: ${record.member_account}`, {
+              withdrawal_amount: record.withdrawal_amount,
+              record_wallet_balance: updatedRecordWalletBalance,
+              member_wallet_balance: member.wallet_balance,
+              member_frozen_balance: member.withdraw_frozen_balance,
+              reset_task_attempts: member.reset_task_attempts
+            });
+          } else if (req.body.processing_status === 'Failed') {
+            // WITHDRAWAL REJECTED
+            // Return frozen balance back to wallet
+            member.wallet_balance = member.wallet_balance + record.withdrawal_amount;
+            
+            // Reduce the withdrawal amount from member's withdraw_frozen_balance
+            member.withdraw_frozen_balance = Math.max(0, (member.withdraw_frozen_balance || 0) - record.withdrawal_amount);
+            
+            await member.save();
+            
+            console.log(`❌ Withdrawal rejected for member: ${record.member_account}`, {
+              withdrawal_amount: record.withdrawal_amount,
+              member_wallet_balance: member.wallet_balance,
+              member_frozen_balance: member.withdraw_frozen_balance
+            });
+          }
+        }
+      } catch (memberError) {
+        console.error('Error updating member for withdrawal status change:', memberError);
+        // Don't fail the withdrawal update if this fails
+      }
+    }
+
     res.json({
       data: {
         id: record.id,
@@ -1511,6 +1574,7 @@ router.put('/withdrawal-management/:id', async (req, res) => {
         mail: record.mail,
         orderNumber: record.order_number,
         withdrawalAmount: record.withdrawal_amount,
+        walletBalance: record.wallet_balance,
         agentName: record.agent_name,
         cardType: record.card_type,
         name: record.name,

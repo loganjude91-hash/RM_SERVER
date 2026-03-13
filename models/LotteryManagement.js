@@ -39,3 +39,20 @@ export default mongoose.model('LotteryManagement', lotteryManagementSchema);
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

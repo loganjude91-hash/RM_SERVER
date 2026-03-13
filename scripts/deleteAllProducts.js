@@ -5,15 +5,11 @@
 
 import mongoose from 'mongoose';
 import Product from '../models/Product.js';
-import dotenv from 'dotenv';
-
-dotenv.config();
+import { MONGODB_URI } from '../config/database.js';
 
 const deleteAllProducts = async () => {
   try {
-    // Connect to MongoDB
-    const mongoUri = process.env.MONGODB_URI || 'mongodb://localhost:27017/RatingAdmin';
-    await mongoose.connect(mongoUri, {
+    await mongoose.connect(MONGODB_URI, {
       useNewUrlParser: true,
       useUnifiedTopology: true,
       serverSelectionTimeoutMS: 10000,

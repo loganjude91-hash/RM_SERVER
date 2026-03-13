@@ -1,6 +1,6 @@
 import express from 'express';
 import multer from 'multer';
-import { authenticate } from '../middleware/auth.js';
+import { authenticate, authenticateUser } from '../middleware/auth.js';
 import CheckInRecord from '../models/CheckInRecord.js';
 import SignInConfiguration from '../models/SignInConfiguration.js';
 import RechargeReward from '../models/RechargeReward.js';
@@ -10,6 +10,7 @@ import CardDrawRecord from '../models/CardDrawRecord.js';
 import CouponRecord from '../models/CouponRecord.js';
 import ResetMissionReward from '../models/ResetMissionReward.js';
 import EventPoster from '../models/EventPoster.js';
+import Member from '../models/Member.js';
 import { applyAutoIdFilter } from '../utils/autoId.js';
 import { uploadToGridFS, getFileFromGridFS, deleteFileFromGridFS } from '../utils/gridfs.js';
 
@@ -96,6 +97,228 @@ router.delete('/sign-in/:id', async (req, res) => {
     res.json({ message: 'Record deleted successfully' });
   } catch (error) {
     res.status(500).json({ message: error.message });
+  }
+});
+
+// GET /api/events/sign-in/status - Get user's sign-in status (requires user authentication)
+router.get('/sign-in/status', authenticateUser, async (req, res) => {
+  try {
+    const user = req.user;
+    
+    // Get today's date range
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const tomorrow = new Date(today);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+
+    // Check if user has signed in today
+    const todayCheckIn = await CheckInRecord.findOne({
+      user_id: String(user._id),
+      check_in_date: {
+        $gte: today,
+        $lt: tomorrow
+      }
+    });
+
+    // Get the most recent check-in to get consecutive days
+    const lastCheckIn = await CheckInRecord.findOne({
+      user_id: String(user._id)
+    }).sort({ check_in_date: -1 });
+
+    res.json({
+      success: true,
+      hasSignedInToday: !!todayCheckIn,
+      consecutiveDays: todayCheckIn?.check_in_days || lastCheckIn?.check_in_days || 0,
+      lastCheckInDate: lastCheckIn?.check_in_date || null
+    });
+  } catch (error) {
+    console.error('Error fetching sign-in status:', error);
+    res.status(500).json({
+      success: false,
+      message: error.message || 'Failed to fetch sign-in status'
+    });
+  }
+});
+
+// POST /api/events/sign-in - User sign-in endpoint (requires user authentication)
+router.post('/sign-in', authenticateUser, async (req, res) => {
+  try {
+    const user = req.user; // User from authenticateUser middleware
+    
+    console.log('🔍 Sign-in attempt:', {
+      userId: user._id,
+      mobileNumber: user.mobile_number
+    });
+    
+    // Get mobile number directly from user (no country code normalization needed)
+    // Just trim whitespace - account_number stores the phone number as-is
+    const phoneNumber = user.mobile_number ? user.mobile_number.trim() : '';
+    
+    if (!phoneNumber) {
+      return res.status(400).json({
+        success: false,
+        message: 'Mobile number not found in user account. Please contact support.'
+      });
+    }
+    
+    console.log('📱 Phone number:', phoneNumber);
+    
+    // Find member record using account_number (which matches mobile_number)
+    // Try multiple search strategies to find the member
+    let member = null;
+    
+    // Strategy 1: Exact match with phone number (as stored in account_number)
+    member = await Member.findOne({ 
+      account_number: phoneNumber 
+    });
+    
+    // Strategy 2: Case-insensitive regex match (in case of formatting differences)
+    if (!member) {
+      member = await Member.findOne({ 
+        account_number: new RegExp(`^${phoneNumber.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i')
+      });
+    }
+    
+    // Strategy 3: Try finding by member_id as fallback
+    if (!member) {
+      member = await Member.findOne({ 
+        member_id: String(user._id) 
+      });
+    }
+    
+    console.log('🔎 Member search result:', member ? {
+      found: true,
+      member_id: member.member_id,
+      account_number: member.account_number,
+      reset_task_attempts: member.reset_task_attempts
+    } : 'Not found');
+    
+    // If member still not found, return error
+    if (!member) {
+      console.log('❌ Member not found for user:', {
+        userId: user._id,
+        mobileNumber: user.mobile_number,
+        normalizedPhoneNumber: normalizedPhoneNumber
+      });
+      return res.status(404).json({
+        success: false,
+        message: 'Member record not found. Please contact support.'
+      });
+    }
+
+    console.log('✅ Member found:', {
+      member_id: member.member_id,
+      account_number: member.account_number,
+      reset_task_attempts: member.reset_task_attempts
+    });
+
+    // Check if user has completed 3 sets (reset_task_attempts === 3)
+    // If not completed, show pending sets message instead of "not found" error
+    if (member.reset_task_attempts !== 3) {
+      const completedSets = member.reset_task_attempts || 0;
+      const remainingSets = 3 - completedSets;
+      console.log('⚠️ Task not completed:', {
+        completedSets,
+        remainingSets
+      });
+      return res.status(400).json({
+        success: false,
+        message: `You have ${remainingSets} more set${remainingSets !== 1 ? 's' : ''} of bookings pending. Please complete all 3 sets before signing in. Current progress: ${completedSets}/3 sets completed.`
+      });
+    }
+
+    // Get today's date (start of day)
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const tomorrow = new Date(today);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+
+    // Check if user has already signed in today
+    const todayCheckIn = await CheckInRecord.findOne({
+      user_id: String(user._id),
+      check_in_date: {
+        $gte: today,
+        $lt: tomorrow
+      }
+    });
+
+    if (todayCheckIn) {
+      return res.status(400).json({
+        success: false,
+        message: 'You have already signed in today. You can only sign in once per day.'
+      });
+    }
+
+    // Get the most recent check-in record to calculate consecutive days
+    const lastCheckIn = await CheckInRecord.findOne({
+      user_id: String(user._id)
+    }).sort({ check_in_date: -1 });
+
+    let consecutiveDays = 1;
+    let checkInDate = new Date();
+    checkInDate.setHours(0, 0, 0, 0);
+
+    if (lastCheckIn) {
+      const lastCheckInDate = new Date(lastCheckIn.check_in_date);
+      lastCheckInDate.setHours(0, 0, 0, 0);
+      
+      const daysDiff = Math.floor((checkInDate - lastCheckInDate) / (1000 * 60 * 60 * 24));
+      
+      if (daysDiff === 1) {
+        // Consecutive day
+        consecutiveDays = (lastCheckIn.check_in_days || 1) + 1;
+        
+        // Reset to 1 if we've completed 7 days (7-day cycle)
+        if (consecutiveDays > 7) {
+          consecutiveDays = 1;
+        }
+      } else if (daysDiff > 1) {
+        // Gap in sign-ins, reset to day 1
+        consecutiveDays = 1;
+      } else {
+        // Same day (shouldn't happen due to earlier check, but handle it)
+        consecutiveDays = lastCheckIn.check_in_days || 1;
+      }
+    }
+
+    // Get award amount from SignInConfiguration if available
+    let awardAmount = 0;
+    const signInConfig = await SignInConfiguration.findOne({
+      consecutive_check_in: consecutiveDays
+    });
+    if (signInConfig) {
+      awardAmount = signInConfig.award_amount || 0;
+    }
+
+    // Create check-in record
+    const checkInRecord = new CheckInRecord({
+      user_id: String(user._id),
+      member_account: member.account_number,
+      check_in_date: checkInDate,
+      check_in_days: consecutiveDays,
+      award_amount: awardAmount,
+      check_in_time: new Date()
+    });
+
+    await checkInRecord.save();
+
+    res.status(201).json({
+      success: true,
+      message: `Sign-in successful! Day ${consecutiveDays} of 7.${awardAmount > 0 ? ` You earned ${awardAmount} reward.` : ''}`,
+      data: {
+        consecutiveDays,
+        totalDays: 7,
+        awardAmount,
+        checkInDate: checkInDate.toISOString().split('T')[0]
+      }
+    });
+
+  } catch (error) {
+    console.error('Error processing sign-in:', error);
+    res.status(500).json({
+      success: false,
+      message: error.message || 'Failed to process sign-in. Please try again.'
+    });
   }
 });
 

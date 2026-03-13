@@ -13,7 +13,6 @@
  */
 
 import mongoose from 'mongoose';
-import dotenv from 'dotenv';
 import Member from '../models/Member.js';
 import LoginRecord from '../models/LoginRecord.js';
 import UserInvitationCode from '../models/UserInvitationCode.js';
@@ -33,10 +32,7 @@ import MembershipLevel from '../models/MembershipLevel.js';
 import Role from '../models/Role.js';
 import User from '../models/User.js';
 import Counter from '../models/Counter.js';
-
-dotenv.config();
-
-const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/admin-platform';
+import { MONGODB_URI } from '../config/database.js';
 
 // Model configurations: [Model, counterId for _id]
 const MODELS_TO_MIGRATE = [

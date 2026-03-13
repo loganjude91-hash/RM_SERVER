@@ -11,12 +11,11 @@
 import mongoose from 'mongoose';
 import Product from '../models/Product.js';
 import ProductType from '../models/ProductType.js';
+import { MONGODB_URI } from '../config/database.js';
 
 const setupProductCategoryRelation = async () => {
   try {
-    // Connect to MongoDB
-    const mongoUri = process.env.MONGODB_URI || 'mongodb://localhost:27017/your-database-name';
-    await mongoose.connect(mongoUri);
+    await mongoose.connect(MONGODB_URI);
     console.log('✅ Connected to MongoDB');
 
     // Ensure product types exist

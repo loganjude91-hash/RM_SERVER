@@ -1,16 +1,17 @@
 // Startup health check script
 import mongoose from 'mongoose';
-import dotenv from 'dotenv';
-
-dotenv.config();
-
-const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/RatingAdmin';
+import { MONGODB_URI } from './config/database.js';
 
 async function checkConnections() {
   console.log('🔍 Checking server connections...\n');
   
   // Check MongoDB
   try {
+    if (!MONGODB_URI) {
+      console.error("❌ MONGODB_URI not set")
+      process.exit(1)
+    }
+
     await mongoose.connect(MONGODB_URI, {
       useNewUrlParser: true,
       useUnifiedTopology: true,
@@ -25,13 +26,13 @@ async function checkConnections() {
     process.exit(1);
   }
   
-  // Check if port 3001 is available
+  // Check if port 5000 is available
   const net = await import('net');
   const server = net.createServer();
   
   return new Promise((resolve, reject) => {
-    server.listen(3001, () => {
-      console.log('✅ Port 3001: Available');
+    server.listen(5000, () => {
+      console.log('✅ Port 5000: Available');
       server.close(() => {
         console.log('\n✅ All checks passed! Server can start.\n');
         resolve();
@@ -40,11 +41,11 @@ async function checkConnections() {
     
     server.on('error', (err) => {
       if (err.code === 'EADDRINUSE') {
-        console.log('⚠️  Port 3001: Already in use (server may already be running)');
+        console.log('⚠️  Port 5000: Already in use (server may already be running)');
         console.log('\n✅ Checks completed (port in use is OK if server is running)\n');
         resolve();
       } else {
-        console.error('❌ Port 3001: Error checking port');
+        console.error('❌ Port 5000: Error checking port');
         console.error(`   Error: ${err.message}\n`);
         reject(err);
       }

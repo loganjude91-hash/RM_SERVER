@@ -32,4 +32,7 @@ export { default as HomePageCarousel } from './HomePageCarousel.js';
 export { default as BankManagement } from './BankManagement.js';
 export { default as CustomerServiceManagement } from './CustomerServiceManagement.js';
 export { default as ConfigurationCenter } from './ConfigurationCenter.js';
+export { default as HeaderMenu } from './HeaderMenu.js';
+export { default as Rule } from './Rule.js';
+export { default as ExclusiveOrder } from './ExclusiveOrder.js';
 

@@ -1,15 +1,12 @@
 import mongoose from 'mongoose';
-import dotenv from 'dotenv';
 import Administrator from '../models/Administrator.js';
 import MembershipLevel from '../models/MembershipLevel.js';
 import Member from '../models/Member.js';
 import { applyPassword } from '../utils/password.js';
-
-dotenv.config();
+import { MONGODB_URI } from '../config/database.js';
 
 const seedDatabase = async () => {
   try {
-    const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/RatingAdmin';
     console.log('🔌 Connecting to MongoDB...');
     await mongoose.connect(MONGODB_URI);
     console.log('✅ Connected to MongoDB');
@@ -117,7 +114,7 @@ const seedDatabase = async () => {
           membership_level: 'lv0',
           membershipLevel: baseLevel._id,
           number_of_orders: 0,
-          max_orders: 30,
+          max_orders: baseLevel.order_limit || 30,
           reset_task_attempts: 0,
           invitation_code: 'LJVTT8',
           registration_time: new Date('2025-10-30T19:30:17Z'),

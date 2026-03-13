@@ -1,12 +1,9 @@
 import mongoose from 'mongoose';
-import dotenv from 'dotenv';
 import HomePageCarousel from '../models/HomePageCarousel.js';
-
-dotenv.config();
+import { MONGODB_URI } from '../config/database.js';
 
 const seedHomePageCarousel = async () => {
   try {
-    const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/RatingAdmin';
     console.log('🔌 Connecting to MongoDB...');
     await mongoose.connect(MONGODB_URI);
     console.log('✅ Connected to MongoDB');
@@ -69,5 +66,22 @@ const seedHomePageCarousel = async () => {
 };
 
 seedHomePageCarousel();
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 

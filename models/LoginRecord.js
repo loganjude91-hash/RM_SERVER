@@ -11,6 +11,7 @@ const loginRecordSchema = new mongoose.Schema({
   area: { type: String, default: '' },
   city: { type: String, default: '' },
   login_time: { type: Date, default: Date.now },
+  state: { type: String, default: 'Online' },
   created_at: { type: Date, default: Date.now }
 }, {
   timestamps: true

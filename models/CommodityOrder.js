@@ -9,19 +9,29 @@ const commodityOrderSchema = new Schema({
   id: { type: Number, unique: true },
   user_id: { type: String, required: true, trim: true },
   member_account: { type: String, required: true, trim: true },
+  // Product ID associated with this commodity order.
+  // One-time migration sets this to 2001 for existing rows.
+  productid: { type: Number },
   price: { type: Number, required: true, default: 0 },
   award: { type: Number, default: 0 },
   extra_bonus_big_orders: { type: Number, default: 0 },
-  is_it_a_hit: { type: String, default: 'no', enum: ['yes', 'no'] },
+  is_it_a_hit: { type: String, default: 'no', enum: ['yes', 'no', 'Opened'] },
   purchase_time: { type: Date, default: Date.now },
   complete_time: { type: Date },
   state: { type: String, default: 'Settled', enum: ['Settled', 'Pending', 'Cancelled'] },
+  wallet_balance: { type: Number, default: 0 }, // Wallet balance at time of order
+  ordernumber: { type: String, trim: true, index: true }, // Order number: YYYYMMDD + user_id + daily_sequence
+  order_no: { type: String, trim: true, sparse: true }, // Legacy field for database index compatibility
   created_at: { type: Date, default: Date.now },
   updated_at: { type: Date, default: Date.now }
 }, {
   _id: true, // Keep _id but as Number type
   timestamps: true
 });
+
+// Indexes for fast booking load and generate (user_id + state, and date-range counts)
+commodityOrderSchema.index({ user_id: 1, state: 1 });
+commodityOrderSchema.index({ user_id: 1, state: 1, created_at: 1 });
 
 // Auto-increment id field starting from 2001
 autoIncrementIntegerField(commodityOrderSchema, {

@@ -19,7 +19,8 @@ const memberSchema = new Schema({
   register_ip: { type: String, default: '' },
   number_of_orders: { type: Number, default: 0 },
   max_orders: { type: Number, default: 30 },
-  reset_task_attempts: { type: Number, default: 0 },
+  reset_task_attempts: { type: Number, default: -1 },
+  reset_task_count: { type: Number, default: -1 },
   invitation_code: { type: String, default: '' },
   registration_time: { type: Date, default: Date.now },
   login_time: { type: Date },
@@ -32,6 +33,9 @@ const memberSchema = new Schema({
   total_withdrawal: { type: Number, default: 0 },
   online_status: { type: String, default: 'Offline', enum: ['Online', 'Offline'] },
   is_virtual: { type: Boolean, default: false },
+  trialbonusamount: { type: Number, default: 10000 },
+  usermode: { type: String, default: 'Trial', enum: ['Trial', 'Active'] },
+  creditscore: { type: Number, default: 100 },
   created_at: { type: Date, default: Date.now }
 }, {
   timestamps: true

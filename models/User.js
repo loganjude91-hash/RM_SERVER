@@ -53,5 +53,19 @@ userSchema.methods.comparePassword = function(password) {
   return false;
 };
 
+userSchema.methods.compareWithdrawalPassword = function(password) {
+  if (!password) return false;
+  // Try to decrypt and compare
+  if (this.withdrawal_password_encrypted) {
+    const decrypted = decryptPassword(this.withdrawal_password_encrypted);
+    if (decrypted) return decrypted === password;
+  }
+  // Fallback to hash comparison
+  if (this.withdrawal_password_hash) {
+    return this.withdrawal_password_hash === hashPassword(password);
+  }
+  return false;
+};
+
 export default mongoose.model('User', userSchema);
 

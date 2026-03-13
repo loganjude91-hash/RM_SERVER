@@ -1,13 +1,10 @@
 import mongoose from 'mongoose';
-import dotenv from 'dotenv';
 import Operationrecords from '../models/Operationrecords.js';
 import Member from '../models/Member.js';
-
-dotenv.config();
+import { MONGODB_URI } from '../config/database.js';
 
 const seedOperationrecords = async () => {
   try {
-    const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/RatingAdmin';
     console.log('🔌 Connecting to MongoDB...');
     await mongoose.connect(MONGODB_URI);
     console.log('✅ Connected to MongoDB');

@@ -1,5 +1,4 @@
 import mongoose from 'mongoose';
-import dotenv from 'dotenv';
 import {
   Administrator,
   Member,
@@ -20,10 +19,7 @@ import {
   Role,
   User
 } from '../models/index.js';
-
-dotenv.config();
-
-const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/admin-platform';
+import { MONGODB_URI } from '../config/database.js';
 
 async function verifyDatabaseStructure() {
   try {

@@ -5,6 +5,30 @@ import Member from '../models/Member.js';
 import { applyAutoIdFilter } from '../utils/autoId.js';
 
 const router = express.Router();
+// GET /api/configurationCenter/public/:keys - Get specific configuration values by keys (comma-separated)
+router.get('/public/:keys', async (req, res) => {
+  try {
+    const keysArray = req.params.keys.split(',').map(k => k.trim());
+    const configs = await ConfigurationCenter.find({ key: { $in: keysArray } }).lean();
+    
+    const result = {};
+    configs.forEach(c => {
+      result[c.key] = c.value;
+    });
+    
+    res.json({
+      success: true,
+      data: result
+    });
+  } catch (error) {
+    console.error('Error fetching public configuration:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to fetch public configuration'
+    });
+  }
+});
+
 router.use(authenticate);
 
 // Helper function to get default member context for sample data
@@ -18,25 +42,30 @@ const getDefaultMemberContext = async () => {
 
 // Ensure sample configurationCenter records exist
 const ensureSampleConfigurationCenters = async () => {
-  const existingCount = await ConfigurationCenter.estimatedDocumentCount();
-  if (existingCount > 0) return;
-
   const { memberId, memberAccount } = await getDefaultMemberContext();
   const now = new Date();
   
   // Sample records - customize as needed
   const sampleRecords = [
     {
-      // Add sample data here
-    },
+      key: 'RECHARGE_BUTTON_AMOUNTS',
+      label: 'Recharge Button Amounts',
+      value: JSON.stringify([10000, 20000, 30000, 50000, 60000, 70000, 80000, 100000]),
+      scope: 'Public',
+      description: 'Recharge page button amounts',
+      updated_at: now,
+      created_at: now
+    }
   ];
 
   for (const recordData of sampleRecords) {
-    const record = new ConfigurationCenter(recordData);
-    await record.save();
+    const exists = await ConfigurationCenter.findOne({ key: recordData.key });
+    if (!exists) {
+      const record = new ConfigurationCenter(recordData);
+      await record.save();
+      console.log(`✅ Created sample configuration record for key: ${recordData.key}`);
+    }
   }
-  
-  console.log(`✅ Created sample configurationCenter records`);
 };
 
 // GET /api/configurationCenter/list - Get configurationCenter records with filtering and pagination

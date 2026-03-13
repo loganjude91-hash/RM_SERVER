@@ -1,7 +1,11 @@
 import express from 'express';
 import mongoose from 'mongoose';
 import multer from 'multer';
-import { authenticate } from '../middleware/auth.js';
+import jwt from 'jsonwebtoken';
+import { authenticate, authenticateUser } from '../middleware/auth.js';
+import Administrator from '../models/Administrator.js';
+import User from '../models/User.js';
+import Member from '../models/Member.js';
 import PointsRedemption from '../models/PointsRedemption.js';
 import PointsProduct from '../models/PointsProduct.js';
 import Product from '../models/Product.js';
@@ -11,16 +15,77 @@ import PackagedGood from '../models/PackagedGood.js';
 import CommodityOrder from '../models/CommodityOrder.js';
 import { applyAutoIdFilter } from '../utils/autoId.js';
 import { uploadToGridFS, getFileFromGridFS, deleteFileFromGridFS } from '../utils/gridfs.js';
+import { generateOrderNumber } from '../utils/orderNumberGenerator.js';
 
 const router = express.Router();
-// Most routes require authentication, but image serving should be public
+
+// Middleware that accepts both admin and user tokens
+const authenticateBoth = async (req, res, next) => {
+  try {
+    const token = req.headers.authorization?.split(' ')[1] || req.headers['x-auth-token'];
+    if (!token) {
+      console.log('⚠️ authenticateBoth: No token provided for', req.path);
+      return res.status(401).json({ message: 'No token, authorization denied' });
+    }
+
+    let decoded;
+    try {
+      decoded = jwt.verify(token, process.env.JWT_SECRET || 'your-secret-key');
+      console.log('✅ authenticateBoth: Token verified, userId:', decoded.userId);
+    } catch (jwtError) {
+      console.log('⚠️ authenticateBoth: JWT verification failed:', jwtError.message);
+      if (jwtError.name === 'TokenExpiredError') {
+        return res.status(401).json({ message: 'Token expired. Please log in again.' });
+      }
+      return res.status(401).json({ message: 'Token is not valid' });
+    }
+    
+    // Try to find as admin first
+    const admin = await Administrator.findById(Number(decoded.userId) || decoded.userId);
+    if (admin && admin.status === 'Enable') {
+      console.log('✅ authenticateBoth: Admin authenticated');
+      req.user = admin;
+      req.userType = 'admin';
+      return next();
+    }
+    
+    // If not admin, try as user
+    const user = await User.findById(Number(decoded.userId) || decoded.userId);
+    if (user && user.status !== 'InActive' && user.status !== 'inactive') {
+      console.log('✅ authenticateBoth: User authenticated, userId:', user._id);
+      req.user = user;
+      req.userType = 'user';
+      return next();
+    }
+    
+    console.log('⚠️ authenticateBoth: User not found or inactive. userId:', decoded.userId);
+    return res.status(401).json({ message: 'Token is not valid or user account is inactive' });
+  } catch (error) {
+    console.error('❌ authenticateBoth: Unexpected error:', error);
+    return res.status(401).json({ message: 'Token is not valid' });
+  }
+};
+
+// Most routes require admin authentication, but image serving should be public
 // We'll apply authenticate middleware selectively
 router.use((req, res, next) => {
   // Skip authentication for image serving routes
   if (req.path.startsWith('/image/')) {
     return next();
   }
-  // Apply authentication for all other routes
+  // Skip authentication for commodity-order route (will use authenticateBoth)
+  if (req.path === '/commodity-order' && req.method === 'GET') {
+    return next();
+  }
+  // Skip authentication for list route (will use authenticateBoth for user access)
+  if (req.path === '/list' && req.method === 'GET') {
+    return next();
+  }
+  // Skip authentication for points-product route (will use authenticateBoth for user access)
+  if (req.path === '/points-product' && req.method === 'GET') {
+    return next();
+  }
+  // Apply admin authentication for all other routes
   authenticate(req, res, next);
 });
 
@@ -416,7 +481,7 @@ const ensureSamplePointsProducts = async () => {
 };
 
 // Points Products Routes
-router.get('/points-product', async (req, res) => {
+router.get('/points-product', authenticateBoth, async (req, res) => {
   try {
     // Ensure sample data exists
     await ensureSamplePointsProducts();
@@ -743,7 +808,8 @@ const ensureSampleProducts = async () => {
 };
 
 // Product List Routes
-router.get('/list', async (req, res) => {
+// Product list route - supports both admin and user tokens (for Order Record page)
+router.get('/list', authenticateBoth, async (req, res) => {
   try {
     // Ensure sample data exists (only seed if collection is empty)
     await ensureSampleProducts();
@@ -753,12 +819,24 @@ router.get('/list', async (req, res) => {
     const { page = 1, limit = 10, ...filters } = req.query;
     const query = {};
     
-    // Handle ID filter: treat as partial match on product_id
+    // Handle ID filter: treat as partial match on product_id or exact match on numeric id
     const idFilter = filters.product_id || filters.id;
     if (idFilter) {
       const filterValue = String(idFilter).trim();
       if (filterValue) {
-        query.product_id = new RegExp(filterValue.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+        // Try numeric id first (exact match)
+        const numericId = Number(filterValue);
+        if (!isNaN(numericId) && numericId > 0) {
+          // Match by numeric id field (exact match for productid lookup)
+          query.$or = [
+            { id: numericId },
+            { _id: numericId },
+            { product_id: new RegExp(filterValue.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') }
+          ];
+        } else {
+          // Match by product_id string (partial match)
+          query.product_id = new RegExp(filterValue.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+        }
       }
     }
     if (filters.name) query.name = new RegExp(filters.name, 'i');
@@ -2185,18 +2263,100 @@ router.delete('/packaged-good/:id', async (req, res) => {
 });
 
 // Commodity Orders Routes
-router.get('/commodity-order', async (req, res) => {
+// This route accepts both admin and user tokens (for UserPlatform access)
+router.get('/commodity-order', authenticateBoth, async (req, res) => {
   try {
     // Ensure sample data exists
     await ensureSampleCommodityOrders();
     const { page = 1, limit = 10, ...filters } = req.query;
     const query = {};
     
+    // Filter by user_id from query parameter (sent from frontend)
+    // Frontend gets user_id from localStorage user_data
+    // user_id in CommodityOrder can be member_id (string like "0001") or user._id (number)
+    // Also support filtering by member_account as fallback
+    if (filters.user_id) {
+      const userIdFilter = String(filters.user_id).trim();
+      console.log('🔍 Filtering CommodityOrder by user_id:', userIdFilter);
+      
+      // Try both string match (for member_id like "0001") and numeric match (for user._id)
+      const numericUserId = Number(userIdFilter);
+      if (!isNaN(numericUserId) && userIdFilter !== '') {
+        // If it's a number, try both string and numeric match
+        // MongoDB will automatically AND this $or with other query conditions
+        query.$or = [
+          { user_id: userIdFilter }, // String match (e.g., "0001", "1")
+          { user_id: numericUserId } // Numeric match (e.g., 1)
+        ];
+      } else if (userIdFilter !== '') {
+        // If it's not a number, use string match only
+        query.user_id = userIdFilter;
+      }
+      
+      console.log('📋 Query filter after user_id:', JSON.stringify(query, null, 2));
+    }
+    
+    // Fallback: If user is authenticated and no user_id filter, filter by their member_account
+    // This helps when user_id format doesn't match
+    if (!filters.user_id && req.userType === 'user' && req.user) {
+      try {
+        const member = await Member.findOne({ 
+          $or: [
+            { account_number: req.user.mobile_number },
+            { _id: Number(req.user._id) || req.user._id }
+          ]
+        }).lean();
+        
+        if (member) {
+          const memberId = String(member.member_id || member._id);
+          console.log('🔄 Fallback: Using member_id from authenticated user:', memberId);
+          
+          const numericMemberId = Number(memberId);
+          if (!isNaN(numericMemberId)) {
+            if (query.$or) {
+              // Combine with existing $or
+              query.$or.push(
+                { user_id: memberId },
+                { user_id: numericMemberId }
+              );
+            } else {
+              query.$or = [
+                { user_id: memberId },
+                { user_id: numericMemberId }
+              ];
+            }
+          } else {
+            if (query.$or) {
+              query.$or.push({ user_id: memberId });
+            } else {
+              query.user_id = memberId;
+            }
+          }
+          
+          // Also try by member_account as additional fallback
+          if (member.account_number) {
+            if (query.$or) {
+              query.$or.push({ member_account: member.account_number });
+            } else {
+              query.$or = [
+                { user_id: query.user_id || { $exists: true } },
+                { member_account: member.account_number }
+              ];
+              delete query.user_id;
+            }
+          }
+        }
+      } catch (err) {
+        console.error('Error in fallback member lookup:', err);
+      }
+    }
+    
     if (filters.id || filters.product_id) {
       applyAutoIdFilter(query, 'id', filters.id || filters.product_id);
     }
-    if (filters.user_id) {
-      query.user_id = new RegExp(filters.user_id, 'i');
+    // Support querying by ordernumber
+    if (filters.ordernumber) {
+      query.ordernumber = String(filters.ordernumber).trim();
     }
     if (filters.member_account) {
       query.member_account = new RegExp(filters.member_account, 'i');
@@ -2224,13 +2384,73 @@ router.get('/commodity-order', async (req, res) => {
     const numericLimit = parseInt(limit, 10) || 10;
     const numericPage = parseInt(page, 10) || 1;
     
-    const orders = await CommodityOrder.find(query)
+    // If we have $or for user_id and other filters, we need to combine them properly
+    // MongoDB requires $and when mixing $or with other conditions
+    let finalQuery = query;
+    if (query.$or && Object.keys(query).filter(k => k !== '$or').length > 0) {
+      const otherConditions = {};
+      Object.keys(query).forEach(key => {
+        if (key !== '$or') {
+          otherConditions[key] = query[key];
+        }
+      });
+      finalQuery = {
+        $and: [
+          { $or: query.$or },
+          otherConditions
+        ]
+      };
+    }
+    
+    console.log('🔍 Final query for CommodityOrder:', JSON.stringify(finalQuery, null, 2));
+    console.log('📋 Query keys:', Object.keys(finalQuery));
+    
+    const orders = await CommodityOrder.find(finalQuery)
       .limit(numericLimit)
       .skip((numericPage - 1) * numericLimit)
       .sort({ id: -1 })
       .lean();
     
-    const total = await CommodityOrder.countDocuments(query);
+    const total = await CommodityOrder.countDocuments(finalQuery);
+    
+    console.log(`📊 Found ${orders.length} orders (total: ${total}) for user_id filter: ${filters.user_id}`);
+    
+    // Debug: If no orders found, try alternative queries
+    if (orders.length === 0 && filters.user_id) {
+      console.log('⚠️ No orders found by user_id, trying diagnostic queries...');
+      const userIdFilter = String(filters.user_id).trim();
+      
+      // Try exact string match
+      const exactStringCount = await CommodityOrder.countDocuments({ user_id: userIdFilter });
+      console.log(`  - Exact string match (user_id="${userIdFilter}"): ${exactStringCount} orders`);
+      
+      // Try numeric match
+      const numericUserId = Number(userIdFilter);
+      if (!isNaN(numericUserId)) {
+        const exactNumericCount = await CommodityOrder.countDocuments({ user_id: numericUserId });
+        console.log(`  - Exact numeric match (user_id=${numericUserId}): ${exactNumericCount} orders`);
+      }
+      
+      // Try by member_account if available
+      if (req.userType === 'user' && req.user?.mobile_number) {
+        const memberAccountCount = await CommodityOrder.countDocuments({ 
+          member_account: req.user.mobile_number 
+        });
+        console.log(`  - Member account match (member_account="${req.user.mobile_number}"): ${memberAccountCount} orders`);
+      }
+      
+      // Check total orders in database
+      const totalOrders = await CommodityOrder.countDocuments({});
+      console.log(`  - Total orders in database: ${totalOrders}`);
+      
+      // Sample a few orders to see user_id format
+      const sampleOrders = await CommodityOrder.find({}).limit(5).select('user_id member_account').lean();
+      console.log('  - Sample user_id formats:', sampleOrders.map(o => ({ 
+        user_id: o.user_id, 
+        user_id_type: typeof o.user_id,
+        member_account: o.member_account 
+      })));
+    }
     
     const normalizedOrders = orders.map((order) => ({
       ...order,
@@ -2243,6 +2463,8 @@ router.get('/commodity-order', async (req, res) => {
       award: order.award || 0,
       extraBonusBigOrders: order.extra_bonus_big_orders || 0,
       extra_bonus_big_orders: order.extra_bonus_big_orders || 0,
+      walletBalance: order.wallet_balance || 0,
+      wallet_balance: order.wallet_balance || 0,
       isItAHit: order.is_it_a_hit || 'no',
       is_it_a_hit: order.is_it_a_hit || 'no',
       purchaseTime: order.purchase_time ? new Date(order.purchase_time).toISOString() : '',
@@ -2250,16 +2472,22 @@ router.get('/commodity-order', async (req, res) => {
       completeTime: order.complete_time ? new Date(order.complete_time).toISOString() : '',
       complete_time: order.complete_time ? new Date(order.complete_time).toISOString() : '',
       state: order.state || 'Settled',
+      ordernumber: order.ordernumber || '', // Include ordernumber in response
+      productid: order.productid !== undefined && order.productid !== null ? order.productid : null, // Include productid in response (preserve 0 if it exists)
       createdAt: order.created_at ? new Date(order.created_at).toISOString() : '',
       created_at: order.created_at ? new Date(order.created_at).toISOString() : '',
     }));
     
-    res.json({
+    const response = {
       data: normalizedOrders || [],
       totalPages: Math.ceil(total / numericLimit),
       currentPage: numericPage,
       total: total || 0
-    });
+    };
+    
+    console.log(`✅ Returning ${normalizedOrders.length} orders`);
+    
+    res.json(response);
   } catch (error) {
     console.error('Error fetching commodity orders:', error);
     res.status(500).json({ 
@@ -2281,11 +2509,46 @@ router.post('/commodity-order', async (req, res) => {
     // Set defaults and validation
     orderData.user_id = String(orderData.user_id || '').trim();
     orderData.member_account = String(orderData.member_account || '').trim();
+    
+    // Generate order number if not provided
+    if (!orderData.ordernumber) {
+      // Use complete_time if available, otherwise use purchase_time or current date
+      const completeTime = orderData.complete_time 
+        ? new Date(orderData.complete_time) 
+        : (orderData.purchase_time ? new Date(orderData.purchase_time) : new Date());
+      
+      if (orderData.user_id) {
+        // Get the count of orders for this user on this date to determine sequence
+        const year = completeTime.getFullYear();
+        const month = completeTime.getMonth();
+        const day = completeTime.getDate();
+        
+        // Count existing orders for this user on this date (using complete_time)
+        const startOfDay = new Date(year, month, day, 0, 0, 0, 0);
+        const endOfDay = new Date(year, month, day, 23, 59, 59, 999);
+        
+        const existingCount = await CommodityOrder.countDocuments({
+          user_id: orderData.user_id,
+          complete_time: { $gte: startOfDay, $lte: endOfDay }
+        });
+        
+        // Daily sequence starts from 1001
+        const dailySequence = 1001 + existingCount;
+        orderData.ordernumber = generateOrderNumber(completeTime, orderData.user_id, dailySequence);
+      }
+    }
     orderData.price = Number(orderData.price) || 0;
     orderData.award = Number(orderData.award) || 0;
     orderData.extra_bonus_big_orders = Number(orderData.extra_bonus_big_orders) || 0;
     orderData.is_it_a_hit = orderData.is_it_a_hit || 'no';
     orderData.state = orderData.state || 'Settled';
+    // Handle productid - set to 2001 if not provided (one-time default)
+    if (orderData.productid !== undefined) {
+      const productIdNum = Number(orderData.productid);
+      orderData.productid = !isNaN(productIdNum) ? productIdNum : 2001;
+    } else {
+      orderData.productid = 2001; // Default value
+    }
     
     if (!orderData.user_id || !orderData.member_account) {
       return res.status(400).json({ message: 'User ID and Member Account are required' });
@@ -2306,6 +2569,8 @@ router.post('/commodity-order', async (req, res) => {
       award: order.award || 0,
       extraBonusBigOrders: order.extra_bonus_big_orders || 0,
       extra_bonus_big_orders: order.extra_bonus_big_orders || 0,
+      walletBalance: order.wallet_balance || 0,
+      wallet_balance: order.wallet_balance || 0,
       isItAHit: order.is_it_a_hit || 'no',
       is_it_a_hit: order.is_it_a_hit || 'no',
       purchaseTime: order.purchase_time ? new Date(order.purchase_time).toISOString() : '',
@@ -2313,6 +2578,8 @@ router.post('/commodity-order', async (req, res) => {
       completeTime: order.complete_time ? new Date(order.complete_time).toISOString() : '',
       complete_time: order.complete_time ? new Date(order.complete_time).toISOString() : '',
       state: order.state || 'Settled',
+      ordernumber: order.ordernumber || '', // Include ordernumber in response
+      productid: order.productid || null, // Include productid in response
       createdAt: order.created_at ? new Date(order.created_at).toISOString() : '',
       created_at: order.created_at ? new Date(order.created_at).toISOString() : '',
     };
@@ -2356,6 +2623,45 @@ router.put('/commodity-order/:id', async (req, res) => {
     if (req.body.extra_bonus_big_orders !== undefined) updateData.extra_bonus_big_orders = Number(req.body.extra_bonus_big_orders) || 0;
     if (req.body.is_it_a_hit !== undefined) updateData.is_it_a_hit = req.body.is_it_a_hit;
     if (req.body.state !== undefined) updateData.state = req.body.state;
+    if (req.body.complete_time !== undefined) updateData.complete_time = new Date(req.body.complete_time);
+    if (req.body.purchase_time !== undefined) updateData.purchase_time = new Date(req.body.purchase_time);
+    // Handle productid update
+    if (req.body.productid !== undefined) {
+      const productIdNum = Number(req.body.productid);
+      updateData.productid = !isNaN(productIdNum) ? productIdNum : null;
+    }
+    
+    // Handle ordernumber update
+    if (req.body.ordernumber !== undefined) {
+      updateData.ordernumber = String(req.body.ordernumber).trim();
+    } else {
+      // Regenerate ordernumber if complete_time or user_id changed
+      const needsRegeneration = (req.body.complete_time !== undefined || req.body.user_id !== undefined);
+      if (needsRegeneration) {
+        const finalUserId = updateData.user_id || order.user_id;
+        const finalCompleteTime = updateData.complete_time || order.complete_time || order.purchase_time || new Date();
+        
+        if (finalUserId) {
+          const completeTime = new Date(finalCompleteTime);
+          const year = completeTime.getFullYear();
+          const month = completeTime.getMonth();
+          const day = completeTime.getDate();
+          
+          // Count existing orders for this user on this date
+          const startOfDay = new Date(year, month, day, 0, 0, 0, 0);
+          const endOfDay = new Date(year, month, day, 23, 59, 59, 999);
+          
+          const existingCount = await CommodityOrder.countDocuments({
+            user_id: finalUserId,
+            complete_time: { $gte: startOfDay, $lte: endOfDay },
+            _id: { $ne: order._id } // Exclude current order
+          });
+          
+          const dailySequence = 1001 + existingCount;
+          updateData.ordernumber = generateOrderNumber(completeTime, finalUserId, dailySequence);
+        }
+      }
+    }
     
     await CommodityOrder.findByIdAndUpdate(order._id, { $set: updateData }, { new: true, runValidators: true });
     
@@ -2372,6 +2678,8 @@ router.put('/commodity-order/:id', async (req, res) => {
       award: updatedOrder.award || 0,
       extraBonusBigOrders: updatedOrder.extra_bonus_big_orders || 0,
       extra_bonus_big_orders: updatedOrder.extra_bonus_big_orders || 0,
+      walletBalance: updatedOrder.wallet_balance || 0,
+      wallet_balance: updatedOrder.wallet_balance || 0,
       isItAHit: updatedOrder.is_it_a_hit || 'no',
       is_it_a_hit: updatedOrder.is_it_a_hit || 'no',
       purchaseTime: updatedOrder.purchase_time ? new Date(updatedOrder.purchase_time).toISOString() : '',
@@ -2379,6 +2687,8 @@ router.put('/commodity-order/:id', async (req, res) => {
       completeTime: updatedOrder.complete_time ? new Date(updatedOrder.complete_time).toISOString() : '',
       complete_time: updatedOrder.complete_time ? new Date(updatedOrder.complete_time).toISOString() : '',
       state: updatedOrder.state || 'Settled',
+      ordernumber: updatedOrder.ordernumber || '', // Include ordernumber in response
+      productid: updatedOrder.productid || null, // Include productid in response
       createdAt: updatedOrder.created_at ? new Date(updatedOrder.created_at).toISOString() : '',
       created_at: updatedOrder.created_at ? new Date(updatedOrder.created_at).toISOString() : '',
     };
@@ -2419,6 +2729,68 @@ router.delete('/commodity-order/:id', async (req, res) => {
   } catch (error) {
     console.error('Error deleting commodity order:', error);
     res.status(400).json({ message: error.message });
+  }
+});
+
+// Get random product with category name for Digital Package modal
+router.get('/random', async (req, res) => {
+  try {
+    // Get all active products
+    const products = await Product.find({ status: 'on' }).lean();
+    
+    if (!products || products.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'No products found'
+      });
+    }
+
+    // Shuffle products array
+    const shuffled = products.sort(() => 0.5 - Math.random());
+    const randomProduct = shuffled[0];
+
+    // Get category name if category exists
+    let categoryName = null;
+    if (randomProduct.category) {
+      const productType = await ProductType.findById(randomProduct.category).lean();
+      if (productType) {
+        categoryName = productType.name;
+      }
+    }
+
+    // Generate order number (random for display)
+    const orderNumber = `011488920251213${Math.floor(Math.random() * 1000000)}`;
+    
+    // Calculate commission (5% of price as example)
+    const commission = (randomProduct.price * 0.05).toFixed(2);
+
+    // Format response
+    const response = {
+      success: true,
+      product: {
+        id: randomProduct.id || randomProduct._id,
+        name: randomProduct.name || '',
+        price: randomProduct.price || 0,
+        picture_url: randomProduct.picture_url || '',
+        sales_volume: randomProduct.sales_volume || 0,
+        category_id: randomProduct.category || null,
+        category_name: categoryName || 'Digital Package',
+      },
+      order: {
+        order_number: orderNumber,
+        quantity: 1,
+        total_price: randomProduct.price || 0,
+        commission: parseFloat(commission),
+      }
+    };
+
+    res.json(response);
+  } catch (error) {
+    console.error('Error fetching random product:', error);
+    res.status(500).json({
+      success: false,
+      message: error.message || 'Failed to fetch random product'
+    });
   }
 });
 

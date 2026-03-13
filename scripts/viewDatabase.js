@@ -1,17 +1,8 @@
 import mongoose from 'mongoose';
-import dotenv from 'dotenv';
-
-dotenv.config();
+import { MONGODB_URI } from '../config/database.js';
 
 const viewDatabase = async () => {
   try {
-    const MONGODB_URI = process.env.MONGODB_URI;
-    
-    if (!MONGODB_URI) {
-      console.error('❌ MONGODB_URI not found in .env file');
-      process.exit(1);
-    }
-    
     console.log('🔌 Connecting to MongoDB...');
     const maskedURI = MONGODB_URI.replace(/\/\/.*:.*@/, '//***:***@');
     console.log(`📍 Connection: ${maskedURI}\n`);

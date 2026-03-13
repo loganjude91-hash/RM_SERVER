@@ -1,10 +1,6 @@
 import mongoose from 'mongoose';
 import LoginRecord from '../models/LoginRecord.js';
-import dotenv from 'dotenv';
-
-dotenv.config();
-
-const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/RatingAdmin';
+import { MONGODB_URI } from '../config/database.js';
 
 const deleteLastRecords = async (count = 7) => {
   try {

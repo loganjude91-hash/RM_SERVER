@@ -1,10 +1,6 @@
 import mongoose from 'mongoose';
-import dotenv from 'dotenv';
 import ArticleType from '../models/ArticleType.js';
-
-dotenv.config();
-
-const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/RatingAdmin';
+import { MONGODB_URI } from '../config/database.js';
 
 const sampleArticleTypes = [
   {
@@ -74,6 +70,23 @@ async function seedArticleType() {
 }
 
 seedArticleType();
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

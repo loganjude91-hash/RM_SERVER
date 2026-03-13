@@ -19,6 +19,7 @@
     "seed-bankManagement": "node scripts/seedBankManagement.js",
     "seed-customerServiceManagement": "node scripts/seedCustomerServiceManagement.js",
     "seed-configurationCenter": "node scripts/seedConfigurationCenter.js",
+    "seed-rules": "node scripts/seedRules.js",
     "show-db": "node scripts/viewDatabase.js",
     "view-db": "node scripts/viewDatabase.js",
     "check": "node startup-check.js"
